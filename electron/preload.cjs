@@ -169,6 +169,11 @@ const rawApi = ({
     open:    (path) => ipcRenderer.invoke('shell:open', path),
     openURL: (url)  => ipcRenderer.invoke('shell:openURL', url),
   },
+
+  // PDF
+  pdf: {
+    generateClosing: (payload) => ipcRenderer.invoke('pdf:generateClosing', payload),
+  },
 })
 
 contextBridge.exposeInMainWorld('api', wrapApiObject(rawApi))

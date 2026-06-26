@@ -2,11 +2,13 @@
   "name": "coneact-food",
   "version": "1.0.0",
   "description": "Sistema de gestão — Coneact Food",
+  "author": "Coneact Food",
   "main": "electron/main.cjs",
   "scripts": {
     "rebuild": "electron-rebuild -f -w better-sqlite3",
     "dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "build": "vite build && electron-builder",
+    "publish": "vite build && electron-builder --publish always",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -47,6 +49,11 @@
       "electron/**",
       "node_modules/**"
     ],
+    "asarUnpack": [
+      "**/*.node",
+      "**/node_modules/better-sqlite3/**"
+    ],
+    "npmRebuild": false,
     "win": {
       "target": "nsis",
       "icon": "public/logo-exec.png"
@@ -55,7 +62,8 @@
       "provider": "github",
       "owner": "gusalveess",
       "repo": "coneact-food",
-      "private": false
+      "private": false,
+      "releaseType": "release"
     }
   }
 }

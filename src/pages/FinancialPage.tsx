@@ -22,19 +22,20 @@ export function FinancialPage({ showToast: _t }: Props) {
   }, [])
 
   const years = useMemo(() => {
-    const ys = [...new Set(movements.map(m => new Date(m.date).getFullYear()))].sort((a,b) => b-a)
+    const ys = [...new Set(movements.map(m => Number(m.date.slice(0, 4))))].sort((a,b) => b-a)
     if (!ys.includes(year)) ys.unshift(year)
     return ys
   }, [movements, year])
 
   const yearMovements = useMemo(() =>
-    movements.filter(m => new Date(m.date).getFullYear() === year),
+    // Comparação por string — evita o bug de fuso do new Date("YYYY-MM-DD")
+    movements.filter(m => m.date.slice(0, 4) === String(year)),
     [movements, year]
   )
 
   // Monthly bar chart data
   const monthlyData = useMemo(() => MONTHS_SHORT.map((name, i) => {
-    const monthMovs = yearMovements.filter(m => new Date(m.date).getMonth() === i)
+    const monthMovs = yearMovements.filter(m => Number(m.date.slice(5, 7)) === i + 1)
     const entrada = monthMovs.filter(m => m.type === 'Entrada').reduce((s, m) => s + m.amount, 0)
     const saida = monthMovs.filter(m => m.type === 'Saida').reduce((s, m) => s + m.amount, 0)
     return { name, Entradas: entrada, Saídas: saida, Resultado: entrada - saida }

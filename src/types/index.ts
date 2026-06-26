@@ -263,6 +263,9 @@ declare global {
         open: (path: string) => Promise<void>
         openURL: (url: string) => Promise<void>
       }
+      pdf: {
+        generateClosing: (payload: { html: string; defaultFileName: string }) => Promise<{ success?: boolean; canceled?: boolean; path?: string; error?: string }>
+      }
     }
   }
 }

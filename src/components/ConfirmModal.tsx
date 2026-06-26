@@ -3,13 +3,14 @@ interface Props {
   message: string
   confirmLabel?: string
   danger?: boolean
+  zIndex?: number
   onConfirm: () => void
   onCancel: () => void
 }
 
-export function ConfirmModal({ title, message, confirmLabel = 'Confirmar', danger = true, onConfirm, onCancel }: Props) {
+export function ConfirmModal({ title, message, confirmLabel = 'Confirmar', danger = true, onConfirm, onCancel, zIndex = 300 }: Props) {
   return (
-    <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) onCancel() }} style={{ zIndex: 200 }}>
+    <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) onCancel() }} style={{ zIndex }}>
       <div className="modal-card" style={{ maxWidth: 400 }} onClick={e => e.stopPropagation()}>
         <div style={{ textAlign: 'center', marginBottom: 20 }}>
           <div style={{

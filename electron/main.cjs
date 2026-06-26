@@ -921,6 +921,41 @@ ipcMain.handle('app:openBackupsFolder', () => {
 ipcMain.handle('shell:open', (_, filePath) => shell.openPath(filePath))
 ipcMain.handle('shell:openURL', (_, url) => shell.openExternal(url))
 
+// ── PDF (fechamento do mês) — renderiza o HTML numa janela oculta e gera o PDF
+ipcMain.handle('pdf:generateClosing', async (_, { html, defaultFileName }) => {
+  let pdfWin = null
+  let tmpPath = null
+  try {
+    tmpPath = path.join(app.getPath('temp'), `coneact-fechamento-${Date.now()}.html`)
+    fs.writeFileSync(tmpPath, html, 'utf8')
+
+    pdfWin = new BrowserWindow({ show: false, webPreferences: { sandbox: true } })
+    await pdfWin.loadFile(tmpPath)
+
+    const data = await pdfWin.webContents.printToPDF({
+      printBackground: true,
+      pageSize: 'A4',
+      margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 },
+    })
+
+    const result = await dialog.showSaveDialog(win, {
+      title: 'Salvar fechamento do mês',
+      defaultPath: defaultFileName || 'Fechamento.pdf',
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    })
+    if (result.canceled || !result.filePath) return { canceled: true }
+
+    fs.writeFileSync(result.filePath, data)
+    shell.openPath(result.filePath)
+    return { success: true, path: result.filePath }
+  } catch (err) {
+    return { success: false, error: String(err?.message ?? err) }
+  } finally {
+    if (pdfWin && !pdfWin.isDestroyed()) pdfWin.destroy()
+    if (tmpPath) { try { fs.unlinkSync(tmpPath) } catch { } }
+  }
+})
+
 // ── Updates
 ipcMain.handle('updates:version', () => app.getVersion())
 ipcMain.handle('updates:check', () => { if (!isDev) autoUpdater.checkForUpdates().catch(() => { }) })

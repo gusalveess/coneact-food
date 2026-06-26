@@ -8,10 +8,12 @@ import PhotoCameraIcon from '@mui/icons-material/PhotoCamera'
 import PaymentsIcon from '@mui/icons-material/Payments'
 import AttachFileIcon from '@mui/icons-material/AttachFile'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
+import HistoryIcon from '@mui/icons-material/History'
 import { PhoneInput, formatPhone } from '../components/PhoneInput'
 import { CurrencyInput } from '../components/CurrencyInput'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { useUnsavedClose } from '../hooks/useUnsavedClose'
+import { todayISO, currentMonthKey } from '../utils/date'
 
 interface Props { showToast: ShowToast }
 
@@ -29,11 +31,27 @@ function blank(): Employee {
     monthly_salary: 0,
     payment_day_1: 5,
     payment_day_2: null,
-    hired_at: new Date().toISOString().slice(0,10),
+    hired_at: todayISO(),
     is_active: 1,
     photo_path: null,
     created_at: '',
   }
+}
+
+const MONTH_NAMES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']
+
+// Últimos 12 meses como { value: 'YYYY-MM', label: 'Mês/Ano' } para o seletor do histórico.
+function buildMonthFilterOptions(): { value: string; label: string }[] {
+  const now = new Date()
+  const opts: { value: string; label: string }[] = []
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+    opts.push({
+      value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+      label: `${MONTH_NAMES[d.getMonth()]}/${d.getFullYear()}`,
+    })
+  }
+  return opts
 }
 
 function buildPeriodOptions(paymentType: 'monthly' | 'biweekly'): { value: string; label: string }[] {
@@ -65,9 +83,12 @@ export function EmployeesPage({ showToast }: Props) {
   const [saving, setSaving] = useState(false)
 
   const [payModal, setPayModal] = useState<Employee | null>(null)
-  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0,10))
+  const [payDate, setPayDate] = useState(todayISO())
   const [payPeriod, setPayPeriod] = useState('')
   const [payReceipt, setPayReceipt] = useState<string | null>(null)
+
+  const [historyEmp, setHistoryEmp] = useState<Employee | null>(null)
+  const [historyMonth, setHistoryMonth] = useState<string>(currentMonthKey())
 
   const [filterActive, setFilterActive] = useState<'all' | 'active' | 'inactive'>('active')
   const [confirmDeleteEmp, setConfirmDeleteEmp] = useState<Employee | null>(null)
@@ -125,7 +146,7 @@ export function EmployeesPage({ showToast }: Props) {
 
   function openPayModal(emp: Employee) {
     const opts = buildPeriodOptions(emp.payment_type)
-    setPayDate(new Date().toISOString().slice(0,10))
+    setPayDate(todayISO())
     setPayPeriod(opts[0]?.value ?? '')
     setPayReceipt(null)
     setPayModal(emp)
@@ -164,6 +185,11 @@ export function EmployeesPage({ showToast }: Props) {
     } finally {
       setSaving(false)
     }
+  }
+
+  function openHistory(emp: Employee) {
+    setHistoryMonth(currentMonthKey())
+    setHistoryEmp(emp)
   }
 
   function handleDeletePayment(p: SalaryPayment) {
@@ -238,33 +264,16 @@ export function EmployeesPage({ showToast }: Props) {
                   <span>📆 Desde {new Date(emp.hired_at + 'T00:00:00').toLocaleDateString('pt-BR')}</span>
                 </div>
 
-                {empPayments.length > 0 && (
-                  <div style={{ marginBottom: 12, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-                    <p style={{ fontSize: 'var(--font-xs)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>PAGAMENTOS RECENTES</p>
-                    {empPayments.slice(0, 3).map(p => {
-                      const isCurrent = p.reference_period.startsWith(currentMonth)
-                      return (
-                        <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                          <span style={{ flex: 1, fontSize: 'var(--font-xs)', color: isCurrent ? 'var(--success)' : 'var(--text-secondary)' }}>
-                            {p.reference_period}: {fmt(p.amount)}
-                          </span>
-                          {(p as SalaryPayment & { receipt_path?: string }).receipt_path && (
-                            <button className="btn-icon" style={{ padding: 2 }} title="Ver comprovante"
-                              onClick={() => window.api.salaryPayments.openReceipt((p as SalaryPayment & { receipt_path?: string }).receipt_path!)}>
-                              <OpenInNewIcon style={{ fontSize: 14 }} />
-                            </button>
-                          )}
-                          <button className="btn-icon" style={{ padding: 2, color: 'var(--danger)' }} title="Excluir" onClick={() => handleDeletePayment(p)}>
-                            <DeleteIcon style={{ fontSize: 14 }} />
-                          </button>
-                        </div>
-                      )
-                    })}
-                    {thisMonthPayments.length > 0 && (
-                      <p style={{ fontSize: 'var(--font-xs)', color: 'var(--success)', fontWeight: 600, marginTop: 4 }}>✓ Pago este mês</p>
-                    )}
-                  </div>
-                )}
+                <div style={{ marginBottom: 12, borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  {thisMonthPayments.length > 0 ? (
+                    <span style={{ fontSize: 'var(--font-xs)', color: 'var(--success)', fontWeight: 700 }}>✓ Pago este mês</span>
+                  ) : (
+                    <span style={{ fontSize: 'var(--font-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>Sem pagamento este mês</span>
+                  )}
+                  <button className="btn-icon" onClick={() => openHistory(emp)} title="Ver histórico de pagamentos" style={{ color: 'var(--primary)' }}>
+                    <HistoryIcon style={{ fontSize: 18 }} />
+                  </button>
+                </div>
 
                 <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                   {emp.is_active && (
@@ -310,6 +319,93 @@ export function EmployeesPage({ showToast }: Props) {
           onCancel={empClose.confirmingClose ? empClose.cancelClose : payClose.cancelClose}
         />
       )}
+
+      {/* Salary History Modal */}
+      {historyEmp && (() => {
+        const histPayments = payments
+          .filter(p => p.employee_id === historyEmp.id && (historyMonth === 'all' || p.reference_period.startsWith(historyMonth)))
+          .sort((a, b) => b.payment_date.localeCompare(a.payment_date))
+        const histTotal = histPayments.reduce((s, p) => s + p.amount, 0)
+        return (
+          <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) setHistoryEmp(null) }} style={{ zIndex: 200 }}>
+            <div className="modal-card" style={{ maxWidth: 640 }} onClick={e => e.stopPropagation()}>
+              <div className="modal-header" style={{ padding: '0 0 16px 0', marginBottom: 16 }}>
+                <div>
+                  <h3 style={{ fontFamily: 'var(--font-bebas)', fontSize: 24, letterSpacing: 1 }}>Histórico de Pagamentos</h3>
+                  <p style={{ fontSize: 'var(--font-xs)', color: 'var(--text-muted)', marginTop: 2 }}>{historyEmp.name}</p>
+                </div>
+                <button className="btn-icon" onClick={() => setHistoryEmp(null)}>×</button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                <span className="filter-label">Mês:</span>
+                <select className="select" style={{ width: 'auto' }} value={historyMonth} onChange={e => setHistoryMonth(e.target.value)}>
+                  {buildMonthFilterOptions().map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  <option value="all">Todos</option>
+                </select>
+              </div>
+
+              {histPayments.length === 0 ? (
+                <div className="empty-state" style={{ padding: '32px 0' }}>
+                  <div className="glyph">💸</div>
+                  <p>Nenhum pagamento neste período.</p>
+                </div>
+              ) : (
+                <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+                    <colgroup>
+                      <col style={{ width: 120 }} />
+                      <col style={{ width: 130 }} />
+                      <col />
+                      <col style={{ width: 90 }} />
+                    </colgroup>
+                    <thead>
+                      <tr style={{ background: 'var(--gray-50)', borderBottom: '1px solid var(--border)' }}>
+                        {['Período', 'Data', 'Valor', ''].map(h => (
+                          <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 'var(--font-xs)', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5 }}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {histPayments.map((p, i) => (
+                        <tr key={p.id} style={{ borderBottom: i < histPayments.length - 1 ? '1px solid var(--border)' : 'none' }}>
+                          <td style={{ padding: '10px 14px', fontSize: 'var(--font-sm)', fontWeight: 600 }}>{p.reference_period}</td>
+                          <td style={{ padding: '10px 14px', fontSize: 'var(--font-sm)', color: 'var(--text-muted)' }}>
+                            {new Date(p.payment_date + 'T00:00:00').toLocaleDateString('pt-BR')}
+                          </td>
+                          <td style={{ padding: '10px 14px', fontSize: 'var(--font-sm)', fontWeight: 700, color: 'var(--danger)' }}>{fmt(p.amount)}</td>
+                          <td style={{ padding: '10px 14px' }}>
+                            <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
+                              {p.receipt_path && (
+                                <button className="btn-icon" title="Ver comprovante" onClick={() => window.api.salaryPayments.openReceipt(p.receipt_path!)}>
+                                  <OpenInNewIcon style={{ fontSize: 16 }} />
+                                </button>
+                              )}
+                              <button className="btn-icon" style={{ color: 'var(--danger)' }} title="Excluir" onClick={() => handleDeletePayment(p)}>
+                                <DeleteIcon style={{ fontSize: 16 }} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', borderTop: '1px solid var(--border)', background: 'var(--gray-50)' }}>
+                    <span style={{ fontSize: 'var(--font-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>
+                      {histPayments.length} {histPayments.length === 1 ? 'pagamento' : 'pagamentos'}
+                    </span>
+                    <span style={{ fontSize: 'var(--font-sm)', fontWeight: 700 }}>Total: {fmt(histTotal)}</span>
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+                <button className="btn-primary" onClick={() => setHistoryEmp(null)}>Fechar</button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Employee Modal */}
       {showModal && (

@@ -1,12 +1,14 @@
 import { useEffect, useState, useMemo } from 'react'
-import type { Movement, MovementBadge } from '../types'
+import type { Movement, MovementBadge, ClientMonthlyCharge, SalaryPayment, Employee } from '../types'
 import type { ShowToast } from '../hooks/useToast'
 import AddIcon from '@mui/icons-material/Add'
 import EditIcon from '@mui/icons-material/Edit'
 import DeleteIcon from '@mui/icons-material/Delete'
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf'
 import { CurrencyInput } from '../components/CurrencyInput'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { useUnsavedClose } from '../hooks/useUnsavedClose'
+import { todayISO } from '../utils/date'
 
 interface Props { showToast: ShowToast }
 
@@ -23,8 +25,110 @@ function fmt(v: number) {
 
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 
+function esc(s: string): string {
+  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string))
+}
+
+function fmtDateBR(iso: string): string {
+  return new Date(iso + 'T00:00:00').toLocaleDateString('pt-BR')
+}
+
+interface ClosingData {
+  ym: string
+  monthLabel: string
+  saldoGeral: number
+  monthMovs: Movement[]
+  charges: ClientMonthlyCharge[]
+  salaryPayments: SalaryPayment[]
+  employees: Employee[]
+}
+
+// Monta o HTML do relatório de fechamento do mês (renderizado em PDF pelo main).
+function buildClosingHtml(d: ClosingData): string {
+  const entradas = d.monthMovs.filter(m => m.type === 'Entrada').reduce((s, m) => s + m.amount, 0)
+  const saidas = d.monthMovs.filter(m => m.type === 'Saida').reduce((s, m) => s + m.amount, 0)
+  const resultado = entradas - saidas
+
+  const monthCharges = d.charges.filter(c => c.reference_month === d.ym)
+  const recebidas = monthCharges.filter(c => c.paid_at)
+  const pendentes = monthCharges.filter(c => !c.paid_at && !c.is_pro_bono)
+  const recebidasTotal = recebidas.reduce((s, c) => s + c.amount, 0)
+  const pendentesTotal = pendentes.reduce((s, c) => s + c.amount, 0)
+
+  const empName = (id: string) => d.employees.find(e => e.id === id)?.name ?? '—'
+  const salarios = d.salaryPayments
+    .filter(p => p.reference_period.startsWith(d.ym))
+    .sort((a, b) => b.payment_date.localeCompare(a.payment_date))
+  const salariosTotal = salarios.reduce((s, p) => s + p.amount, 0)
+
+  const movs = [...d.monthMovs].sort((a, b) => b.date.localeCompare(a.date))
+
+  const summaryBox = (label: string, value: number, color: string) =>
+    `<div class="box"><div class="box-label">${label}</div><div class="box-value" style="color:${color}">${fmt(value)}</div></div>`
+
+  const gerado = new Date().toLocaleString('pt-BR')
+
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1A1A1A; margin: 0; padding: 28px 32px; font-size: 12px; }
+    h1 { font-size: 22px; margin: 0; letter-spacing: .5px; }
+    h2 { font-size: 14px; margin: 26px 0 10px; padding-bottom: 6px; border-bottom: 2px solid #1A1A1A; }
+    .sub { color: #777; font-size: 11px; margin-top: 4px; }
+    .summary { display: flex; gap: 12px; margin-top: 18px; }
+    .box { flex: 1; border: 1px solid #DDD5C8; border-radius: 8px; padding: 12px 14px; }
+    .box-label { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: #888; font-weight: 700; }
+    .box-value { font-size: 16px; font-weight: 700; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: #888; padding: 6px 8px; border-bottom: 1px solid #DDD5C8; }
+    td { padding: 6px 8px; border-bottom: 1px solid #EEE7DD; }
+    .right { text-align: right; }
+    .green { color: #2D7A4F; font-weight: 700; }
+    .red { color: #B83232; font-weight: 700; }
+    .muted { color: #888; }
+    .tot { font-weight: 700; }
+    tr { page-break-inside: avoid; }
+  </style></head><body>
+    <h1>Fechamento do Mês — ${esc(d.monthLabel)}</h1>
+    <div class="sub">Coneact Food · gerado em ${esc(gerado)}</div>
+
+    <h2>Resumo Financeiro</h2>
+    <div class="summary">
+      ${summaryBox('Saldo Geral (em caixa)', d.saldoGeral, d.saldoGeral >= 0 ? '#2D7A4F' : '#B83232')}
+      ${summaryBox('Entradas do mês', entradas, '#2D7A4F')}
+      ${summaryBox('Saídas do mês', saidas, '#B83232')}
+      ${summaryBox('Resultado do mês', resultado, resultado >= 0 ? '#2D7A4F' : '#B83232')}
+    </div>
+
+    <h2>Mensalidades</h2>
+    <table>
+      <thead><tr><th>Situação</th><th class="right">Quantidade</th><th class="right">Valor</th></tr></thead>
+      <tbody>
+        <tr><td>Recebidas</td><td class="right">${recebidas.length}</td><td class="right green">${fmt(recebidasTotal)}</td></tr>
+        <tr><td>Pendentes</td><td class="right">${pendentes.length}</td><td class="right red">${fmt(pendentesTotal)}</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Pagamentos Salariais</h2>
+    ${salarios.length === 0 ? '<p class="muted">Nenhum pagamento salarial neste mês.</p>' : `<table>
+      <thead><tr><th>Funcionário</th><th>Período</th><th>Data</th><th class="right">Valor</th></tr></thead>
+      <tbody>
+        ${salarios.map(p => `<tr><td>${esc(empName(p.employee_id))}</td><td>${esc(p.reference_period)}</td><td>${fmtDateBR(p.payment_date)}</td><td class="right red">${fmt(p.amount)}</td></tr>`).join('')}
+        <tr><td colspan="3" class="right tot">Total</td><td class="right tot red">${fmt(salariosTotal)}</td></tr>
+      </tbody>
+    </table>`}
+
+    <h2>Lançamentos do Mês (${movs.length})</h2>
+    ${movs.length === 0 ? '<p class="muted">Nenhum lançamento neste mês.</p>' : `<table>
+      <thead><tr><th>Data</th><th>Descrição</th><th>Origem</th><th class="right">Valor</th></tr></thead>
+      <tbody>
+        ${movs.map(m => `<tr><td>${fmtDateBR(m.date)}</td><td>${esc(m.description)}</td><td class="muted">${esc(m.badge ?? '')}</td><td class="right ${m.type === 'Entrada' ? 'green' : 'red'}">${m.type === 'Entrada' ? '+' : '–'} ${fmt(m.amount)}</td></tr>`).join('')}
+      </tbody>
+    </table>`}
+  </body></html>`
+}
+
 function blank(): Partial<Movement> {
-  return { description: '', amount: 0, type: 'Entrada', date: new Date().toISOString().slice(0, 10), badge: 'Manual' }
+  return { description: '', amount: 0, type: 'Entrada', date: todayISO(), badge: 'Manual' }
 }
 
 export function CashPage({ showToast }: Props) {
@@ -44,6 +148,7 @@ export function CashPage({ showToast }: Props) {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [page, setPage] = useState(1)
+  const [generatingPdf, setGeneratingPdf] = useState(false)
   const PAGE_SIZE = 50
 
   const { attemptClose, confirmingClose, doClose, cancelClose } = useUnsavedClose(showModal, editing, () => setShowModal(false))
@@ -61,8 +166,9 @@ export function CashPage({ showToast }: Props) {
       if (dateFrom && m.date < dateFrom) return false
       if (dateTo && m.date > dateTo) return false
     } else {
-      const d = new Date(m.date)
-      if (d.getMonth() + 1 !== filterMonth || d.getFullYear() !== filterYear) return false
+      // Comparação por string "YYYY-MM" — evita o bug de fuso (new Date de
+      // "YYYY-MM-DD" vira meia-noite UTC e joga o dia 1 para o mês anterior).
+      if (m.date.slice(0, 7) !== `${filterYear}-${String(filterMonth).padStart(2, '0')}`) return false
     }
     if (filterType !== 'all' && m.type !== filterType) return false
     if (filterBadge !== 'all' && m.badge !== filterBadge) return false
@@ -71,7 +177,13 @@ export function CashPage({ showToast }: Props) {
 
   const totalIn = filtered.filter(m => m.type === 'Entrada').reduce((s, m) => s + m.amount, 0)
   const totalOut = filtered.filter(m => m.type === 'Saida').reduce((s, m) => s + m.amount, 0)
-  const balance = totalIn - totalOut
+
+  // Saldo GERAL — todos os tempos, independente do filtro (quanto há em caixa de verdade)
+  const allTimeBalance = useMemo(() => {
+    let bal = 0
+    for (const m of movements) bal += m.type === 'Entrada' ? m.amount : -m.amount
+    return bal
+  }, [movements])
 
   // Reset page when filters change
   useEffect(() => { setPage(1) }, [filterMonth, filterYear, filterType, filterBadge, useDateRange, dateFrom, dateTo])
@@ -126,7 +238,36 @@ export function CashPage({ showToast }: Props) {
     setConfirmDelete(null)
   }
 
-  const years = Array.from(new Set(movements.map(m => new Date(m.date).getFullYear()))).sort((a, b) => b - a)
+  async function handleGenerateClosing() {
+    // Mês de referência: o filtro selecionado (ou o mês atual no modo intervalo)
+    const ym = useDateRange
+      ? todayISO().slice(0, 7)
+      : `${filterYear}-${String(filterMonth).padStart(2, '0')}`
+    const [yy, mm] = ym.split('-')
+    const monthLabel = `${MONTHS[Number(mm) - 1]}/${yy}`
+    setGeneratingPdf(true)
+    try {
+      const [charges, salaryPayments, employees] = await Promise.all([
+        window.api.charges.all(),
+        window.api.salaryPayments.all(),
+        window.api.employees.all(),
+      ])
+      const html = buildClosingHtml({
+        ym, monthLabel, saldoGeral: allTimeBalance,
+        monthMovs: movements.filter(m => m.date.slice(0, 7) === ym),
+        charges, salaryPayments, employees,
+      })
+      const res = await window.api.pdf.generateClosing({ html, defaultFileName: `Fechamento-${ym}.pdf` })
+      if (res.success) showToast('success', 'Fechamento gerado', 'PDF salvo e aberto.')
+      else if (!res.canceled) showToast('error', 'Falha ao gerar PDF', res.error ?? 'Erro desconhecido')
+    } catch (err) {
+      showToast('error', 'Falha ao gerar PDF', String(err))
+    } finally {
+      setGeneratingPdf(false)
+    }
+  }
+
+  const years = Array.from(new Set(movements.map(m => Number(m.date.slice(0, 4))))).sort((a, b) => b - a)
   if (!years.includes(filterYear)) years.unshift(filterYear)
 
   if (loading) return <div style={{ padding: 32, color: 'var(--text-muted)' }}>Carregando...</div>
@@ -138,22 +279,30 @@ export function CashPage({ showToast }: Props) {
           <h2>Caixa</h2>
           <p>Entradas e saídas financeiras da agência</p>
         </div>
-        <button className="btn-primary" onClick={openNew}><AddIcon fontSize="small" /> Novo Lançamento</button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn-secondary" onClick={handleGenerateClosing} disabled={generatingPdf}>
+            <PictureAsPdfIcon fontSize="small" /> {generatingPdf ? 'Gerando...' : 'Fechar Mês (PDF)'}
+          </button>
+          <button className="btn-primary" onClick={openNew}><AddIcon fontSize="small" /> Novo Lançamento</button>
+        </div>
       </div>
 
       {/* Summary */}
       <div className="kpi-grid kpi-grid-3" style={{ marginBottom: 16 }}>
         <div className="card-elevated">
+          <p className="card-label">Saldo Geral</p>
+          <p className="card-value" style={{ color: allTimeBalance >= 0 ? 'var(--success)' : 'var(--danger)' }}>{fmt(allTimeBalance)}</p>
+          <p style={{ fontSize: 'var(--font-xs)', color: 'var(--text-muted)', marginTop: 2 }}>em caixa · todos os tempos</p>
+        </div>
+        <div className="card-elevated">
           <p className="card-label">Entradas</p>
           <p className="card-value" style={{ color: 'var(--success)' }}>{fmt(totalIn)}</p>
+          <p style={{ fontSize: 'var(--font-xs)', color: 'var(--text-muted)', marginTop: 2 }}>do período</p>
         </div>
         <div className="card-elevated">
           <p className="card-label">Saídas</p>
           <p className="card-value" style={{ color: 'var(--danger)' }}>{fmt(totalOut)}</p>
-        </div>
-        <div className="card-elevated">
-          <p className="card-label">Saldo</p>
-          <p className="card-value" style={{ color: balance >= 0 ? 'var(--success)' : 'var(--danger)' }}>{fmt(balance)}</p>
+          <p style={{ fontSize: 'var(--font-xs)', color: 'var(--text-muted)', marginTop: 2 }}>do período</p>
         </div>
       </div>
 
