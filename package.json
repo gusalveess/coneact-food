@@ -1,6 +1,6 @@
 {
   "name": "coneact-food",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Sistema de gestão — Coneact Food",
   "author": "Coneact Food",
   "main": "electron/main.cjs",
